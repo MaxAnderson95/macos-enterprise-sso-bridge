@@ -56,6 +56,10 @@ The capture's `storage.session` key is deleted only on a terminal success. On an
 
 ## Delivering the Callback
 
+A Callback is delivered only to a tab still on an identity-provider origin. A browser that still holds a provider session can finish the sign-in in the tab by itself after the Handoff has started: Entra's `form_post` response page finishes loading on `login.microsoftonline.com`, which starts an automatic Handoff, and then submits itself to the Application. A second Callback with the same `state` would then reach the Application, which has already spent it; the Devolutions Cloud encryption service answers that with an error page or an HTTP 500.
+
+So the Extension abandons a Handoff whose tab leaves the provider. When a load in that tab completes off the provider origins (an unreadable URL counts as off), or the tab closes, the Extension disconnects the native port, which ends the Bridge and closes its window, and the tab stays where it went. Only a completed load is read, because during a pending navigation the tab can still report the provider page it is leaving. The Bridge can therefore answer before the abort lands, so the Extension checks the tab's URL once more before delivering and drops the Callback if the tab has left. Neither path shows a badge. A response that has already arrived is never cut off: a Bridge showing a failure keeps its window.
+
 A GET Callback goes straight to `tabs.update` with the URL.
 
 A POST Callback is written to `storage.session` keyed by tab and the tab is sent to the Relay page, which reads it once and submits it as a form.

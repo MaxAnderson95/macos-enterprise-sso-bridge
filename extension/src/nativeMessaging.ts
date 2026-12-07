@@ -19,11 +19,23 @@ export interface NativePort {
  * How the exchange ended. The Bridge always sends a terminal response, so a
  * disconnect without one is a crash, a rejected Caller, or no Bridge installed at
  * all, and the Extension's copy for it says something different from any `error`.
+ * `abandoned` is the Extension's own doing: the tab stopped waiting for this Handoff.
  */
 export type HandoffOutcome =
   | { outcome: "response"; response: BridgeResponse }
   | { outcome: "unreadable"; message: unknown }
-  | { outcome: "disconnected"; detail?: string };
+  | { outcome: "disconnected"; detail?: string }
+  | { outcome: "abandoned" };
+
+export interface HandoffOptions {
+  /**
+   * Aborting disconnects the port, which ends the Bridge and closes its window: both
+   * engines terminate a native host whose port is gone. The exchange settles as
+   * `abandoned` whatever the Bridge was doing.
+   */
+  signal?: AbortSignal;
+  connect?: () => NativePort;
+}
 
 function lastErrorMessage(): string | undefined {
   return globalThis.chrome?.runtime?.lastError?.message;
@@ -37,9 +49,13 @@ function lastErrorMessage(): string | undefined {
 export function requestHandoff(
   request: SignInRequest,
   trigger: HandoffTrigger,
-  connect: () => NativePort = () => chrome.runtime.connectNative(nativeHostName),
+  { signal, connect = () => chrome.runtime.connectNative(nativeHostName) }: HandoffOptions = {},
 ): Promise<HandoffOutcome> {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve({ outcome: "abandoned" });
+      return;
+    }
     let settled = false;
     const settle = (outcome: HandoffOutcome) => {
       if (settled) {
@@ -77,6 +93,18 @@ export function requestHandoff(
         detail === undefined ? { outcome: "disconnected" } : { outcome: "disconnected", detail },
       );
     });
+
+    signal?.addEventListener(
+      "abort",
+      () => {
+        if (settled) {
+          return;
+        }
+        settle({ outcome: "abandoned" });
+        port.disconnect();
+      },
+      { once: true },
+    );
 
     port.postMessage(requestMessage(request, trigger));
   });

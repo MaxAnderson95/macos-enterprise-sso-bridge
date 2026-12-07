@@ -160,6 +160,10 @@ export function handoffVerdict(outcome: HandoffOutcome): HandoffVerdict {
   if (outcome.outcome === "disconnected") {
     return { state: "noReply" };
   }
+  if (outcome.outcome === "abandoned") {
+    // The tab went somewhere on its own, so there is nothing to tell it.
+    return { state: "idle" };
+  }
   if (outcome.outcome === "unreadable") {
     // The Bridge said something this Extension cannot read at all, which is a version
     // problem wearing a different hat, so it gets the same generic copy.

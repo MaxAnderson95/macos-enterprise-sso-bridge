@@ -207,6 +207,10 @@ describe("the verdict on an exchange with the Bridge", () => {
     });
   });
 
+  it("leaves an abandoned Handoff idle, because the tab went on without it", () => {
+    expect(handoffVerdict({ outcome: "abandoned" })).toEqual({ state: "idle" });
+  });
+
   // An automatic Handoff to an Application nobody pre-approved is not a failure, and the
   // toolbar action still works, so the tab goes back to how it looked before.
   it("leaves the tab idle on approval_required, with no red and no popup", () => {

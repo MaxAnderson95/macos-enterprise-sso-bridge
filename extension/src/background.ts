@@ -21,6 +21,16 @@ const state = actionState();
  */
 const automaticStarts = new Set<number>();
 
+/**
+ * The Handoff each tab is waiting on, so a tab that stops waiting can end it. A browser
+ * that still holds a provider session finishes the sign-in in the tab by itself, after
+ * the Handoff has already started: Entra's `form_post` page finishes loading on the
+ * provider origin and only then submits itself to the Application. The Bridge would
+ * then deliver a second Callback carrying the same `state`, which the Application has
+ * already spent.
+ */
+const running = new Map<number, AbortController>();
+
 // Main-frame navigations skip the initiator permission check in both engines, so the
 // generated entry origins alone are enough to see the Application's cross-site POST or
 // redirect into the identity provider. `requestBody` is what carries a SAML POST's
@@ -82,6 +92,19 @@ async function navigate(tabId: number, url: string): Promise<StateName | null> {
   return null;
 }
 
+/**
+ * The host permissions reveal a tab's URL only while it is on an entry origin, and
+ * `activeTab` only until it navigates, so an unreadable URL means the tab left.
+ */
+async function isOnIdentityProvider(tabId: number): Promise<boolean> {
+  try {
+    return isIdentityProviderOrigin((await chrome.tabs.get(tabId)).url);
+  } catch {
+    // The tab is gone.
+    return false;
+  }
+}
+
 /** The console is where `detail` lives. None of it is ever shown to the user. */
 function logOutcome(outcome: HandoffOutcome, name: StateName) {
   const detail =
@@ -127,11 +150,21 @@ async function runHandoff(tabId: number, start: Start) {
       await state.settle(tabId, "cannotStart");
       return;
     }
-    const outcome = await requestHandoff(request, trigger);
+    const abandon = new AbortController();
+    running.set(tabId, abandon);
+    const outcome = await requestHandoff(request, trigger, { signal: abandon.signal });
     const verdict = handoffVerdict(outcome);
     if ("state" in verdict) {
       logOutcome(outcome, verdict.state);
       await state.settle(tabId, verdict.state);
+      return;
+    }
+    // The abort in `tabs.onUpdated` waits for the tab's next page to finish loading, so
+    // the Bridge can still answer first. Checked here, because a Callback is only ever
+    // delivered to a tab still sitting on the provider.
+    if (!(await isOnIdentityProvider(tabId))) {
+      console.debug("Enterprise SSO Bridge: tab left the provider, Callback dropped");
+      await state.settle(tabId, "idle");
       return;
     }
     const failure = await deliverCallback(tabId, verdict.deliver);
@@ -141,6 +174,7 @@ async function runHandoff(tabId: number, start: Start) {
     }
     end = "success";
   } finally {
+    running.delete(tabId);
     await session.finishHandoff(tabId, end, Date.now());
   }
 }
@@ -168,11 +202,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // Without the `tabs` permission a navigation away from an entry origin arrives with no
-// URL, so the load itself is the signal. A Handoff never moves the tab on its own, so
-// the only loads seen mid-Handoff are the Callback's, which wants the badge cleared too.
+// URL, so the load itself is the signal. A Handoff never moves the tab before its
+// Callback, so a load mid-Handoff is either the Callback or the tab leaving on its own,
+// and both want the badge cleared.
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === "loading") {
     void state.clear(tabId);
+  }
+  // Only a finished load is read: while a navigation is pending the tab can still
+  // report the provider page it is leaving.
+  if (changeInfo.status === "complete" && !isIdentityProviderOrigin(tab.url)) {
+    running.get(tabId)?.abort();
   }
   // The host permissions reveal the URL only while the tab is on an entry origin. A page
   // that already left the provider, because the browser still had a provider session
@@ -187,6 +227,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  running.get(tabId)?.abort();
   automaticStarts.delete(tabId);
   void session.forgetTab(tabId);
 });

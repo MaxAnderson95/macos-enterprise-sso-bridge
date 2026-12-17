@@ -143,3 +143,14 @@ export function isIdentityProviderOrigin(url: string | undefined): boolean {
     return false;
   }
 }
+
+/**
+ * Whether a tab is resting on the identity provider: finished loading, and on a provider
+ * origin. A tab that is loading is on its way somewhere, and until that navigation
+ * commits it still reports the provider page it is leaving. Entra's `form_post` page
+ * is the case that matters: it submits the Callback itself while the tab's URL still
+ * says `login.microsoftonline.com`.
+ */
+export function isSettledOnIdentityProvider(tab: { status?: string; url?: string }): boolean {
+  return tab.status === "complete" && isIdentityProviderOrigin(tab.url);
+}

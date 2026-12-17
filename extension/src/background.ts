@@ -4,7 +4,11 @@ import { entryOriginMatchPatterns } from "./generated/entryOrigins";
 import { requestHandoff } from "./nativeMessaging";
 import type { HandoffOutcome } from "./nativeMessaging";
 import { retriedTabId } from "./retry";
-import { isIdentityProviderOrigin, signInRequestFrom } from "./signInRequest";
+import {
+  isIdentityProviderOrigin,
+  isSettledOnIdentityProvider,
+  signInRequestFrom,
+} from "./signInRequest";
 import { tabSession } from "./tabSession";
 import type { HandoffEnd } from "./tabSession";
 
@@ -22,12 +26,20 @@ const state = actionState();
 const automaticStarts = new Set<number>();
 
 /**
- * The Handoff each tab is waiting on, so a tab that stops waiting can end it. A browser
- * that still holds a provider session finishes the sign-in in the tab by itself, after
- * the Handoff has already started: Entra's `form_post` page finishes loading on the
- * provider origin and only then submits itself to the Application. The Bridge would
- * then deliver a second Callback carrying the same `state`, which the Application has
- * already spent.
+ * How long a captured page has to sit still before it starts a Handoff on its own. A
+ * browser that still holds a provider session gets Entra's `form_post` page, which
+ * finishes loading on the provider origin and submits itself to the Application from
+ * its load handler. Waiting this long lets that submission begin, so the tab reads as
+ * loading and no Bridge window opens for a sign-in the tab is finishing by itself.
+ */
+const automaticStartSettleMs = 500;
+
+/**
+ * The Handoff each tab is waiting on, so a tab that stops waiting can end it. The
+ * settle wait above can still lose to a slow `form_post` page, and then the tab and the
+ * Bridge each deliver a Callback carrying the same `state`. The Application spends it
+ * on the first; the Devolutions Cloud encryption service answers the second with an
+ * HTTP 500.
  */
 const running = new Map<number, AbortController>();
 
@@ -93,12 +105,14 @@ async function navigate(tabId: number, url: string): Promise<StateName | null> {
 }
 
 /**
- * The host permissions reveal a tab's URL only while it is on an entry origin, and
- * `activeTab` only until it navigates, so an unreadable URL means the tab left.
+ * Whether the tab is still resting on the provider page the Handoff started from. The
+ * host permissions reveal a tab's URL only while it is on an entry origin, and
+ * `activeTab` only until it navigates, so an unreadable URL means the tab left. A tab
+ * that is loading has left too, even though its URL has not changed yet.
  */
-async function isOnIdentityProvider(tabId: number): Promise<boolean> {
+async function isWaitingOnIdentityProvider(tabId: number): Promise<boolean> {
   try {
-    return isIdentityProviderOrigin((await chrome.tabs.get(tabId)).url);
+    return isSettledOnIdentityProvider(await chrome.tabs.get(tabId));
   } catch {
     // The tab is gone.
     return false;
@@ -160,9 +174,10 @@ async function runHandoff(tabId: number, start: Start) {
       return;
     }
     // The abort in `tabs.onUpdated` waits for the tab's next page to finish loading, so
-    // the Bridge can still answer first. Checked here, because a Callback is only ever
-    // delivered to a tab still sitting on the provider.
-    if (!(await isOnIdentityProvider(tabId))) {
+    // the Bridge can still answer first, while the tab is mid-way through submitting
+    // its own Callback. Navigating it to ours then would cancel that submission and
+    // replay a spent `state`.
+    if (!(await isWaitingOnIdentityProvider(tabId))) {
       console.debug("Enterprise SSO Bridge: tab left the provider, Callback dropped");
       await state.settle(tabId, "idle");
       return;
@@ -222,9 +237,16 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     automaticStarts.delete(tabId) &&
     isIdentityProviderOrigin(tab.url)
   ) {
-    void runHandoff(tabId, { from: "capture" });
+    void startWhenSettled(tabId);
   }
 });
+
+async function startWhenSettled(tabId: number) {
+  await new Promise((resolve) => setTimeout(resolve, automaticStartSettleMs));
+  if (await isWaitingOnIdentityProvider(tabId)) {
+    await runHandoff(tabId, { from: "capture" });
+  }
+}
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   running.get(tabId)?.abort();

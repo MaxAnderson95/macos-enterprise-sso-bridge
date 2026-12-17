@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isIdentityProviderOrigin, signInRequestFrom } from "../src/signInRequest";
+import {
+  isIdentityProviderOrigin,
+  isSettledOnIdentityProvider,
+  signInRequestFrom,
+} from "../src/signInRequest";
 import type { CapturedRequestDetails } from "../src/signInRequest";
 
 const authorizeUrl =
@@ -190,5 +194,23 @@ describe("isIdentityProviderOrigin", () => {
     expect(isIdentityProviderOrigin("http://login.microsoftonline.com/common")).toBe(false);
     expect(isIdentityProviderOrigin("not a url")).toBe(false);
     expect(isIdentityProviderOrigin(undefined)).toBe(false);
+  });
+});
+
+describe("isSettledOnIdentityProvider", () => {
+  it("accepts a provider page that has finished loading", () => {
+    expect(isSettledOnIdentityProvider({ status: "complete", url: authorizeUrl })).toBe(true);
+  });
+
+  // Entra's form_post page submitting the Callback itself: the URL has not changed yet.
+  it("rejects a tab still loading, though its URL is the provider's", () => {
+    expect(isSettledOnIdentityProvider({ status: "loading", url: authorizeUrl })).toBe(false);
+  });
+
+  it("rejects a finished page off the provider and one whose URL it cannot read", () => {
+    expect(
+      isSettledOnIdentityProvider({ status: "complete", url: "https://app.example.com/" }),
+    ).toBe(false);
+    expect(isSettledOnIdentityProvider({ status: "complete" })).toBe(false);
   });
 });

@@ -2,17 +2,49 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]*.[0-9]*.[0-9]*"]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   release:
     runs-on: macos-26
+    permissions:
+      contents: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
+      - name: Require an annotated tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$(gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" --jq .object.type)" != tag ]]; then
+            echo "::error::$TAG is a lightweight tag; releases need an annotated tag (git tag -a)"
+            exit 1
+          fi
+
+      # CFBundleShortVersionString and the extension manifests need MAJOR.MINOR.PATCH,
+      # so APP_VERSION drops the -rcN suffix. RELEASE_VERSION keeps it for the extension
+      # asset names, and the package's name carries the full tag.
+      - name: Take the version from the tag
+        run: |
+          release_version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$release_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[1-9][0-9]*)?$ ]]; then
+            echo "tag $GITHUB_REF_NAME must be vX.Y.Z or vX.Y.Z-rcN"
+            exit 1
+          fi
+          {
+            echo "APP_VERSION=${release_version%%-*}"
+            echo "RELEASE_VERSION=$release_version"
+            echo "PKG=dist/EnterpriseSSOBridge-$GITHUB_REF_NAME-macos-arm64.pkg"
+          } >> "$GITHUB_ENV"
+
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Check signing credentials
         env:
@@ -37,23 +69,11 @@ jobs:
           package_json_file: extension/package.json
 
       - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: extension/pnpm-lock.yaml
-
-      # Package metadata and extension manifests need a numeric version. Keep the
-      # RC suffix in release asset names so downloads identify the candidate.
-      - name: Take the version from the tag
-        run: |
-          release_version="${GITHUB_REF_NAME#v}"
-          if ! [[ "$release_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[1-9][0-9]*)?$ ]]; then
-            echo "tag $GITHUB_REF_NAME must be vX.Y.Z or vX.Y.Z-rcN"
-            exit 1
-          fi
-          echo "VERSION=${release_version%%-*}" >> "$GITHUB_ENV"
-          echo "RELEASE_VERSION=$release_version" >> "$GITHUB_ENV"
 
       - name: Install the Extension's dependencies
         working-directory: extension
@@ -61,7 +81,7 @@ jobs:
 
       - name: Build both extension bundles
         working-directory: extension
-        run: node build.mjs --version "$VERSION"
+        run: node build.mjs --version "$APP_VERSION"
 
       # One .p12 carries both identities: Developer ID Application signs the app and
       # Developer ID Installer signs the package. The installer identity is not a
@@ -99,14 +119,12 @@ jobs:
           echo "INSTALLER_IDENTITY=$installer_identity" >> "$GITHUB_ENV"
 
       # build-app.sh signs the app with CODESIGN_IDENTITY and build-pkg.sh signs the
-      # package with INSTALLER_IDENTITY, both from the step above. An RC keeps its
-      # suffix in the package's file name, so every later step uses RELEASE_VERSION.
+      # package with INSTALLER_IDENTITY, both from the step above. The package takes its
+      # release name here, so notarization, stapling, and upload all use the same file.
       - name: Build the app and the installer package
         run: |
-          packaging/build-pkg.sh --version "$VERSION"
-          if [[ "$RELEASE_VERSION" != "$VERSION" ]]; then
-            mv "dist/EnterpriseSSOBridge-$VERSION.pkg" "dist/EnterpriseSSOBridge-$RELEASE_VERSION.pkg"
-          fi
+          packaging/build-pkg.sh
+          mv "dist/EnterpriseSSOBridge-$APP_VERSION.pkg" "$PKG"
 
       - name: Notarize and staple the package
         env:
@@ -114,7 +132,7 @@ jobs:
           APP_STORE_CONNECT_API_KEY_ID: ${{ vars.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_API_ISSUER_ID: ${{ vars.APP_STORE_CONNECT_API_ISSUER_ID }}
         run: |
-          pkg="dist/EnterpriseSSOBridge-$RELEASE_VERSION.pkg"
+          pkg="$PKG"
           key="$RUNNER_TEMP/notary-key.p8"
           trap 'rm -f "$key"' EXIT
           (umask 077 && printenv APP_STORE_CONNECT_API_KEY > "$key")
@@ -153,6 +171,17 @@ jobs:
       - name: Name the Gecko bundle as an add-on
         run: cp extension/dist/gecko.zip "dist/enterprise-sso-bridge-$RELEASE_VERSION.xpi"
 
+      - name: Write SHA256SUMS
+        run: |
+          cp packaging/install-chromium-extension.sh dist/
+          cd dist
+          shasum -a 256 \
+            "${PKG#dist/}" \
+            "enterprise-sso-bridge-$RELEASE_VERSION.crx" \
+            "enterprise-sso-bridge-$RELEASE_VERSION.xpi" \
+            install-chromium-extension.sh > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -166,10 +195,11 @@ jobs:
             --title "$GITHUB_REF_NAME" \
             --generate-notes \
             "${release_flags[@]}" \
-            "dist/EnterpriseSSOBridge-$RELEASE_VERSION.pkg" \
+            "$PKG" \
             "dist/enterprise-sso-bridge-$RELEASE_VERSION.crx" \
             "dist/enterprise-sso-bridge-$RELEASE_VERSION.xpi" \
-            packaging/install-chromium-extension.sh
+            dist/install-chromium-extension.sh \
+            dist/SHA256SUMS
 
       - name: Delete the signing keychain
         if: always()

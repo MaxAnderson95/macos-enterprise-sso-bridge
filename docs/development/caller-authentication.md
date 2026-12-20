@@ -5,7 +5,7 @@ The Bridge refuses to serve anyone but an Allowed browser, and the check runs be
 ## Rejection, from a shell
 
 ```
-packaging/build-app.sh --version 0.0.0
+packaging/build-app.sh
 packaging/caller-authentication-negative-test.sh
 ```
 

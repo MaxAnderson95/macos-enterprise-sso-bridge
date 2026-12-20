@@ -3,35 +3,24 @@
 # host manifests. With INSTALLER_IDENTITY set (a Developer ID Installer common name,
 # looked up in SIGNING_KEYCHAIN when that is set too) the package is signed; without
 # it, as in local builds and PR CI, the package is unsigned. The app inside is signed
-# by build-app.sh from CODESIGN_IDENTITY either way.
+# by build-app.sh from CODESIGN_IDENTITY either way. APP_VERSION (default 0.0.0)
+# names the package and is passed to build-app.sh.
 set -euo pipefail
 
-version="0.0.0"
+if [[ $# -gt 0 ]]; then
+	echo "usage: [APP_VERSION=X.Y.Z] build-pkg.sh" >&2
+	exit 2
+fi
 
-while [[ $# -gt 0 ]]; do
-	case "$1" in
-	--version)
-		version="${2:-}"
-		shift 2
-		;;
-	--version=*)
-		version="${1#--version=}"
-		shift
-		;;
-	*)
-		echo "usage: build-pkg.sh [--version X.Y.Z]" >&2
-		exit 2
-		;;
-	esac
-done
+version="${APP_VERSION:-0.0.0}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 staging="$repo_root/dist/pkgroot"
 pkg="$repo_root/dist/EnterpriseSSOBridge-$version.pkg"
 
-# One version input for the whole package: build-app.sh validates it and puts it in
-# Info.plist, and pkgbuild carries the same string in the receipt.
-"$repo_root/packaging/build-app.sh" --version "$version"
+# One version input for the whole package: build-app.sh validates APP_VERSION and puts
+# it in Info.plist, and pkgbuild carries the same string in the receipt.
+APP_VERSION="$version" "$repo_root/packaging/build-app.sh"
 
 rm -rf "$staging"
 mkdir -p "$staging/Applications"

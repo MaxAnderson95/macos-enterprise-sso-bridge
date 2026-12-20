@@ -16,7 +16,7 @@ Single-context: `CONTEXT.md` at the repo root and ADRs under `docs/adr/`. See `d
 
 ## Releases
 
-Pushing a `vX.Y.Z` or `vX.Y.Z-rcN` tag runs `.github/workflows/release.yaml`. It signs the app with the Developer ID Application identity and hardened runtime (`packaging/build-app.sh`), signs the `.pkg` with the Developer ID Installer identity (`packaging/build-pkg.sh`), notarizes and staples the `.pkg`, verifies it with `pkgutil --check-signature`, `spctl --assess --type install`, and `xcrun stapler validate`, then publishes it with the `.crx`, the `.xpi`, and `install-chromium-extension.sh`. Local builds and PR CI sign the app ad-hoc and leave the `.pkg` unsigned; only the release workflow reads the signing secrets.
+Pushing an annotated `vX.Y.Z` or `vX.Y.Z-rcN` tag (`git tag -a`) runs `.github/workflows/release.yaml`; it rejects lightweight tags and any other tag shape, and publishes an RC as a prerelease. It passes the tag's `X.Y.Z` to the build as `APP_VERSION`, signs the app with the Developer ID Application identity and hardened runtime (`packaging/build-app.sh`), signs the `.pkg` with the Developer ID Installer identity (`packaging/build-pkg.sh`), notarizes and staples the `.pkg`, verifies it with `pkgutil --check-signature`, `spctl --assess --type install`, and `xcrun stapler validate`, then publishes it as `EnterpriseSSOBridge-<tag>-macos-arm64.pkg` with `enterprise-sso-bridge-<X.Y.Z[-rcN]>.crx`, the matching `.xpi`, `install-chromium-extension.sh`, and `SHA256SUMS` covering all four. Local builds and PR CI sign the app ad-hoc and leave the `.pkg` unsigned; only the release workflow reads the signing secrets.
 
 ### Release signing
 

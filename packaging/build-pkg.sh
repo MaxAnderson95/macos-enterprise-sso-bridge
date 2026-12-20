@@ -44,6 +44,10 @@ chmod 0755 "$staging/Applications/Enterprise SSO Bridge.app/Contents/MacOS/enter
 component="$repo_root/dist/component.plist"
 pkgbuild --analyze --root "$staging" "$component" >/dev/null
 plutil -replace 0.BundleIsRelocatable -bool false "$component"
+# Version checking would make Installer skip an installed bundle it considers newer.
+# CFBundleVersion is a build timestamp, so a local build would block a later install
+# of an older-built release; the package should always install the Bridge it carries.
+plutil -replace 0.BundleIsVersionChecked -bool false "$component"
 
 # Payload only: no --scripts, so nothing runs as root at install time. Both manifest
 # directories under /Library are root-writable and system-wide, which is why no

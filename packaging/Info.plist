@@ -24,5 +24,11 @@
 	<string>26.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://enterprise-sso-bridge.maxanderson.tech/updates/macos/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>5E65lPsWGr/XatS/90R5gHIfOkRNhQ+q0M9mRuMpGVU=</string>
 </dict>
 </plist>

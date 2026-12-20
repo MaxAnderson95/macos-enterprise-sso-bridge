@@ -11,6 +11,8 @@ jobs:
     runs-on: macos-26
     permissions:
       contents: write
+      # Dispatches pages.yaml on main to publish a stable release's appcast.
+      actions: write
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -53,9 +55,10 @@ jobs:
           APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
           APP_STORE_CONNECT_API_KEY_ID: ${{ vars.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_API_ISSUER_ID: ${{ vars.APP_STORE_CONNECT_API_ISSUER_ID }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
           missing=()
-          for name in DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD APP_STORE_CONNECT_API_KEY APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_API_ISSUER_ID; do
+          for name in DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD APP_STORE_CONNECT_API_KEY APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_API_ISSUER_ID SPARKLE_ED_PRIVATE_KEY; do
             [[ -n "${!name}" ]] || missing+=("$name")
           done
           if (( ${#missing[@]} )); then
@@ -153,6 +156,29 @@ jobs:
           echo "$assessment"
           grep -q 'source=Notarized Developer ID' <<<"$assessment"
 
+      # Signs the stapled package, the exact bytes Sparkle downloads, so this comes after
+      # notarization. Sparkle installs the package itself, which asks for an administrator.
+      - name: Sign the update for Sparkle
+        id: sparkle
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          plist="dist/Enterprise SSO Bridge.app/Contents/Info.plist"
+          key="$RUNNER_TEMP/sparkle.key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printenv SPARKLE_ED_PRIVATE_KEY > "$key")
+          # The Swift package's copy of sign_update matches the Sparkle version the app links.
+          sign_update=bridge/.build/artifacts/sparkle/Sparkle/bin/sign_update
+          signature="$("$sign_update" --ed-key-file "$key" -p "$PKG")"
+          "$sign_update" --verify --ed-key-file "$key" "$PKG" "$signature"
+          {
+            echo "ed_signature=$signature"
+            echo "length=$(stat -f %z "$PKG")"
+            echo "bundle_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
+            echo "minimum_system_version=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$plist")"
+            echo "version=$APP_VERSION"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Pack the Chromium extension
         env:
           CHROMIUM_EXTENSION_KEY: ${{ secrets.CHROMIUM_EXTENSION_KEY }}
@@ -200,6 +226,38 @@ jobs:
             "dist/enterprise-sso-bridge-$RELEASE_VERSION.xpi" \
             dist/install-chromium-extension.sh \
             dist/SHA256SUMS
+
+      # Release candidates stay out of the feed, so Sparkle only offers stable releases.
+      - name: Attach the Sparkle appcast
+        if: ${{ !contains(github.ref_name, '-rc') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          APP_NAME: Enterprise SSO Bridge
+          FEED_URL: https://enterprise-sso-bridge.maxanderson.tech/updates/macos/appcast.xml
+          ASSET: EnterpriseSSOBridge-${{ github.ref_name }}-macos-arm64.pkg
+          APP_VERSION: ${{ steps.sparkle.outputs.version }}
+          BUNDLE_VERSION: ${{ steps.sparkle.outputs.bundle_version }}
+          MINIMUM_SYSTEM_VERSION: ${{ steps.sparkle.outputs.minimum_system_version }}
+          ED_SIGNATURE: ${{ steps.sparkle.outputs.ed_signature }}
+          LENGTH: ${{ steps.sparkle.outputs.length }}
+          INSTALLATION_TYPE: package
+          NOTES_HTML: ${{ runner.temp }}/notes.html
+        run: |
+          gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          gh api markdown -f mode=gfm -f context="$GH_REPO" -F text=@"$RUNNER_TEMP/notes.md" > "$NOTES_HTML"
+          bash scripts/appcast.sh > dist/appcast.xml
+          gh release upload "$TAG" dist/appcast.xml
+
+      # GitHub Pages serves only deployments from main, and a release made with
+      # GITHUB_TOKEN triggers no push workflow, so the site is rebuilt by dispatch.
+      - name: Publish the appcast to the site
+        if: ${{ !contains(github.ref_name, '-rc') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run pages.yaml --ref main
 
       - name: Delete the signing keychain
         if: always()

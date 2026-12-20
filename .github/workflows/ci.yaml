@@ -95,6 +95,10 @@ jobs:
           fi
           payload="$expanded/Payload"
           test -x "$payload/Applications/Enterprise SSO Bridge.app/Contents/MacOS/enterprise-sso-bridge"
+          # Sparkle runs these two to install an update, so an update fails without them.
+          sparkle="$payload/Applications/Enterprise SSO Bridge.app/Contents/Frameworks/Sparkle.framework/Versions/B"
+          test -x "$sparkle/Autoupdate"
+          test -x "$sparkle/Updater.app/Contents/MacOS/Updater"
           test -f "$payload/Library/Application Support/Chromium/NativeMessagingHosts/tech.maxanderson.enterprise_sso_bridge.json"
           test -f "$payload/Library/Application Support/Mozilla/NativeMessagingHosts/tech.maxanderson.enterprise_sso_bridge.json"
           others="$(cd "$payload" && find . -type f -not -path './Applications/*' | wc -l | tr -d ' ')"

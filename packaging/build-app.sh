@@ -1,5 +1,6 @@
 #!/bin/bash
-# Build "Enterprise SSO Bridge.app" into dist/ from the Swift package.
+# Build "Enterprise SSO Bridge.app" into dist/ from the Swift package and sign it with
+# CODESIGN_IDENTITY, or ad-hoc when that is unset.
 set -euo pipefail
 
 version="0.0.0"
@@ -43,6 +44,13 @@ cp "$repo_root/packaging/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 
-codesign --force --sign - "$app"
+# CODESIGN_IDENTITY is the Developer ID Application identity in a release and unset
+# everywhere else, which signs ad-hoc. Hardened runtime is on either way, so local
+# builds and PR CI run the same way the notarized release does.
+identity="${CODESIGN_IDENTITY:--}"
+sign=(codesign --force --options runtime --sign "$identity")
+[[ "$identity" == - ]] || sign+=(--timestamp)
+"${sign[@]}" "$app"
+codesign --verify --strict "$app"
 
 echo "built $app ($version)"

@@ -60,7 +60,9 @@ No committed VERSION file, so there is no second place for the number to disagre
 
 ## Building the .app
 
-`packaging/build-app.sh` runs `swift build -c release`, lays out `Contents/MacOS` and `Contents/Resources`, substitutes the version into `Info.plist`, copies `assets/EnterpriseSSOBridge.icns`, and runs `codesign --force --sign -` for the ad-hoc signature the caller-authentication story assumes on the other side.
+`packaging/build-app.sh` runs `swift build -c release`, lays out `Contents/MacOS` and `Contents/Resources`, substitutes the version into `Info.plist`, copies `assets/EnterpriseSSOBridge.icns`, and signs the bundle with hardened runtime (`codesign --force --options runtime`), then checks it with `codesign --verify --strict`. The identity comes from `CODESIGN_IDENTITY`: the Developer ID Application identity in a release, unset everywhere else, which signs ad-hoc. A real identity also gets `--timestamp`. Hardened runtime is on for ad-hoc builds too, so local runs and PR CI exercise the same runtime as the notarized release. The bundle has no nested code and no entitlements: `WKWebView` runs its JIT in WebKit's own XPC processes, and caller authentication only needs the parent's task name port and Security framework calls, none of which hardened runtime restricts.
+
+`packaging/build-pkg.sh` signs the package with `pkgbuild --sign` when `INSTALLER_IDENTITY` names a Developer ID Installer identity, looked up in `SIGNING_KEYCHAIN` when that is set. Unset, as in local builds and PR CI, it produces an unsigned package.
 
 No Xcode project. It would buy asset catalogs and UI testing for a target that has one icon and no UI tests, in exchange for a project file to maintain and merge, and CI would need more than the toolchain.
 
@@ -70,7 +72,7 @@ Both on `macos-26`, currently `macos-latest` and GA on arm64, which satisfies th
 
 `ci.yaml`, on push and pull request: regenerate and `git diff --exit-code`, `swift-format lint`, `swift build`, `swift test`, `pnpm install --frozen-lockfile`, `tsc --noEmit`, the Prettier check, Vitest, then build both extension bundles plus the `.app` and the `.pkg`. Packaging runs here on purpose, so a packaging break surfaces on the commit that causes it instead of when you are trying to cut a release.
 
-`release.yaml`, on `v*` tags: the same build with the tag's version, producing the `.pkg`, the `.crx` packed with the private key from an Actions secret, the `.xpi`, and `install-chromium-extension.sh`, attached to a GitHub release. Tagging therefore exercises nothing CI has not already done except the signing key.
+`release.yaml`, on `v*` tags: the same build with the tag's version, producing the `.pkg`, the `.crx` packed with the private key from an Actions secret, the `.xpi`, and `install-chromium-extension.sh`, attached to a GitHub release. Before building it fails fast if any Apple signing secret or variable is missing, then imports `DEVELOPER_ID_P12` into a throwaway keychain and exports both identities it holds: the Developer ID Application identity as `CODESIGN_IDENTITY` and the Developer ID Installer identity's common name as `INSTALLER_IDENTITY`. After the build it submits the `.pkg` to Apple's notary service, staples the ticket to it, and checks it with `pkgutil --check-signature`, `spctl --assess --type install` (which must report `source=Notarized Developer ID`), and `xcrun stapler validate`. The keychain is deleted at the end of the job whatever the outcome. Tagging therefore exercises nothing CI has not already done except the extension signing key and the Apple signing and notarization path, which CI never runs because PR jobs get no secrets.
 
 ## Packing the .crx
 

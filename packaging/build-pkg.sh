@@ -1,6 +1,9 @@
 #!/bin/bash
-# Build the unsigned installer package into dist/ from the app and the two
-# native-messaging host manifests.
+# Build the installer package into dist/ from the app and the two native-messaging
+# host manifests. With INSTALLER_IDENTITY set (a Developer ID Installer common name,
+# looked up in SIGNING_KEYCHAIN when that is set too) the package is signed; without
+# it, as in local builds and PR CI, the package is unsigned. The app inside is signed
+# by build-app.sh from CODESIGN_IDENTITY either way.
 set -euo pipefail
 
 version="0.0.0"
@@ -56,14 +59,21 @@ plutil -replace 0.BundleIsRelocatable -bool false "$component"
 # Payload only: no --scripts, so nothing runs as root at install time. Both manifest
 # directories under /Library are root-writable and system-wide, which is why no
 # postinstall step is needed to place them per user.
+package=(
+	pkgbuild
+	--root "$staging"
+	--component-plist "$component"
+	--install-location /
+	--identifier tech.maxanderson.enterprise-sso-bridge
+	--version "$version"
+	--ownership recommended
+)
+if [[ -n "${INSTALLER_IDENTITY:-}" ]]; then
+	package+=(--sign "$INSTALLER_IDENTITY" --timestamp)
+	[[ -z "${SIGNING_KEYCHAIN:-}" ]] || package+=(--keychain "$SIGNING_KEYCHAIN")
+fi
+
 rm -f "$pkg"
-pkgbuild \
-	--root "$staging" \
-	--component-plist "$component" \
-	--install-location / \
-	--identifier tech.maxanderson.enterprise-sso-bridge \
-	--version "$version" \
-	--ownership recommended \
-	"$pkg"
+"${package[@]}" "$pkg"
 
 echo "built $pkg ($version)"

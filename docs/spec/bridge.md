@@ -1,6 +1,6 @@
 # The Bridge
 
-A macOS 26 application, Swift and AppKit, ad-hoc signed, spawned per Handoff and gone again. No resident process, no menu bar item, no login item.
+A macOS 26 application, Swift and AppKit, Developer ID signed with hardened runtime in releases, spawned per Handoff and gone again. No resident process, no menu bar item, no login item.
 
 ## Lifecycle
 

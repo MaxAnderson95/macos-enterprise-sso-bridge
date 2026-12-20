@@ -20,20 +20,13 @@ Entra is the only supported identity provider.
 
 ## Installing
 
-Everything comes from one [release](https://github.com/MaxAnderson95/macos-enterprise-sso-bridge/releases): the `.pkg`, `install-chromium-extension.sh`, the `.crx`, and the `.xpi`. Download the ones you need for your browsers, keeping the script and the `.crx` in the same folder.
+Everything comes from one [release](https://github.com/MaxAnderson95/macos-enterprise-sso-bridge/releases): the `.pkg`, `install-chromium-extension.sh`, the `.crx`, and the `.xpi`. Download the ones you need for your browsers, keeping the script and the `.crx` in the same folder. `SHA256SUMS` lists the checksum of every other file in the release; `shasum -a 256 -c SHA256SUMS --ignore-missing` checks the ones you downloaded.
 
 ### 1. The Bridge
 
-The package is not signed with an Apple Developer ID, so macOS refuses it on the first attempt and you approve it in System Settings.
-
-1. Double-click `EnterpriseSSOBridge-<version>.pkg`. macOS blocks it.
-2. Open System Settings, then Privacy and Security.
-3. Scroll to the Security section, where a line about the blocked package appears, and click Open Anyway.
-4. Authenticate, then double-click the package again and complete the installer.
+Double-click `EnterpriseSSOBridge-<tag>-macos-arm64.pkg` (for example `EnterpriseSSOBridge-v1.2.0-macos-arm64.pkg`) and complete the installer. The package and the app inside it are signed with a Developer ID and notarized by Apple, so macOS opens it without a Gatekeeper warning. `sudo installer -pkg EnterpriseSSOBridge-<tag>-macos-arm64.pkg -target /` installs the same payload from the terminal.
 
 That installs `/Applications/Enterprise SSO Bridge.app` and registers it with both browser engines, which covers all three browsers. Nothing else runs: the package has no install scripts.
-
-The dialogs on macOS 26 have not been checked step by step, so the wording above may not match exactly. If Open Anyway does not appear for the package, `sudo installer -pkg EnterpriseSSOBridge-<version>.pkg -target /` installs the same payload from the terminal. That path is untested against a freshly downloaded, quarantined package.
 
 You never launch the app yourself. Opening it shows a window explaining what it is and which version is installed, and quits when you dismiss it.
 
@@ -85,7 +78,7 @@ tech.maxanderson.enterprise-sso-bridge
 
 Without that entry the Bridge's web view never reaches the platform SSO path, so it authenticates like any other browser and the whole point is lost.
 
-Nothing else here is fleet-deployable, by design. This tool ships outside the extension stores, without Apple signing, and without browser policies, so every step above is a person at a keyboard.
+Nothing else here is fleet-deployable, by design. This tool ships outside the extension stores and without browser policies, so every step above is a person at a keyboard.
 
 ## Pre-approved Applications
 
@@ -295,4 +288,4 @@ Entra-specific entry origins and Callback rules live in a build-time Identity pr
 | `fixtures/protocol/` | The wire shapes, read by both halves' tests. |
 | `assets/` | Icon masters and the generator that produces them. |
 
-Build it yourself with `packaging/build-pkg.sh` and `node extension/build.mjs`. Both default to version `0.0.0`; only a tagged release carries a real version.
+Build it yourself with `packaging/build-pkg.sh` and `node extension/build.mjs`. Both default to version `0.0.0` (set `APP_VERSION` for the package, `--version` for the extension); only a tagged release carries a real version. A local build signs the app ad-hoc and leaves the package unsigned; only the release workflow signs with Developer ID and notarizes.

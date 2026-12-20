@@ -1,6 +1,6 @@
 # Install, update, and MDM setup
 
-Settled in [issue #11](https://github.com/MaxAnderson95/macos-enterprise-sso-bridge/issues/11) under a standing constraint: no extension stores, no Apple signing or notarization, no enterprise policies, no automatic extension installation. This is a personal tool with one rollout target, and the steps live in the README. The supporting research is in `docs/research/extension-distribution.md`.
+Settled in [issue #11](https://github.com/MaxAnderson95/macos-enterprise-sso-bridge/issues/11) under a standing constraint: no extension stores, no enterprise policies, no automatic extension installation. The Bridge's package is the one signed artifact: releases sign it with Developer ID and Apple notarizes it. This is a personal tool with one rollout target, and the steps live in the README. The supporting research is in `docs/research/extension-distribution.md`.
 
 ## Identifiers
 
@@ -17,13 +17,15 @@ Both extension IDs are contracts with the native-messaging manifests, which name
 
 ## The package
 
-An unsigned, payload-only `.pkg` with no postinstall script, installing exactly three things:
+A payload-only `.pkg` with no postinstall script, installing exactly three things:
 
 - `/Applications/Enterprise SSO Bridge.app`
 - `/Library/Application Support/Chromium/NativeMessagingHosts/tech.maxanderson.enterprise_sso_bridge.json`
 - `/Library/Application Support/Mozilla/NativeMessagingHosts/tech.maxanderson.enterprise_sso_bridge.json`
 
 Both manifest directories are root-writable and system-wide, so no postinstall script, no console-user resolution, and no per-user placement is needed.
+
+A release signs the package with the Developer ID Installer identity and the app inside it with the Developer ID Application identity and hardened runtime, then notarizes and staples the package, so Gatekeeper opens it without a warning. Both identities come from one `.p12`. A local build has an ad-hoc signed app inside an unsigned package.
 
 Helium's system-wide Chromium path is the unbranded literal `/Library/Application Support/Chromium/NativeMessagingHosts`, not a product-name-derived path (`chrome/common/chrome_paths.cc:453-478`). Its `scan-chrome-native-messaging-hosts.patch` adds two Google Chrome fallback directories to the search order; v1 does not write to them. A branded Chromium joining the Allowed browser set later would add that path.
 
@@ -72,7 +74,7 @@ Sparkle was evaluated and rejected. It does work for an ad-hoc signed app, since
 
 ## What the README covers
 
-The GUI install path leads, with the unsigned-package Gatekeeper refusal explained rather than hidden: roughly seven actions on a fresh Mac, because macOS 15 removed the Control-click override and the recovery path is System Settings, Privacy and Security, Open Anyway. `sudo installer -pkg ... -target /` appears as a note for anyone who prefers it.
+The GUI install path leads: double-click the notarized package and complete the installer. `sudo installer -pkg ... -target /` appears as a note for anyone who prefers it.
 
 Also covered: enabling private-browsing access for the extension in every browser, and a full uninstall section listing every path, `pkgutil --forget` for the receipt, removal of both extensions, and explicitly restoring `xpinstall.signatures.required` to `true`, since that pref is a security-relevant change that would otherwise outlive the tool.
 
@@ -80,8 +82,8 @@ Also covered: enabling private-browsing access for the extension in every browse
 
 One real requirement: the Enterprise SSO extension's `AppAllowList` must include `tech.maxanderson.enterprise-sso-bridge`. Without it the Bridge's `WKWebView` never reaches the platform SSO path and the Handoff is just a second browser.
 
-Nothing else is fleet-deployable by design. Writing fleet instructions for a configuration that deliberately excludes stores, signing, and policies would be documenting something that cannot be deployed to a fleet.
+Nothing else is fleet-deployable by design. Writing fleet instructions for a configuration that deliberately excludes stores and policies would be documenting something that cannot be deployed to a fleet.
 
 ## Carried as unverified
 
-`sudo installer -pkg` on an unsigned quarantined package is an inference, not an observation: `pkgutil --expand-full` and `installer -pkginfo` both ran clean on one as a normal user, but sudo could not prompt for a password in the environment where this was investigated. The exact macOS 26 refusal dialog, and whether the Open Anyway row appears for a `.pkg` specifically, were not observed. Whether restoring `xpinstall.signatures.required` disables the Zen add-on was not tested.
+Whether restoring `xpinstall.signatures.required` disables the Zen add-on was not tested.

@@ -8,7 +8,7 @@ The Bridge is a native macOS application that can reach that path. It performs t
 
 ## The parts
 
-**Bridge.** A macOS application at `/Applications/Enterprise SSO Bridge.app`, ad-hoc signed, no resident process. The browser spawns it per Handoff over native-messaging stdio, and it exits after one terminal response. It owns caller authentication, the Approval, the `WKWebView`, Callback capture, and the Identity provider adapter.
+**Bridge.** A macOS application at `/Applications/Enterprise SSO Bridge.app`, Developer ID signed with hardened runtime in releases, no resident process. The browser spawns it per Handoff over native-messaging stdio, and it exits after one terminal response. It owns caller authentication, the Approval, the `WKWebView`, Callback capture, and the Identity provider adapter.
 
 **Extension.** One TypeScript source tree producing a Chromium build and a Gecko build. It observes the Sign-in request, offers the toolbar action, speaks the protocol to the Bridge, and drives the original tab to the Callback destination. It owns all user-facing copy on the browser side.
 

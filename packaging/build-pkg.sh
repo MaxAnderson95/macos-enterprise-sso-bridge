@@ -1,34 +1,26 @@
 #!/bin/bash
-# Build the unsigned installer package into dist/ from the app and the two
-# native-messaging host manifests.
+# Build the installer package into dist/ from the app and the two native-messaging
+# host manifests. With INSTALLER_IDENTITY set (a Developer ID Installer common name,
+# looked up in SIGNING_KEYCHAIN when that is set too) the package is signed; without
+# it, as in local builds and PR CI, the package is unsigned. The app inside is signed
+# by build-app.sh from CODESIGN_IDENTITY either way. APP_VERSION (default 0.0.0)
+# names the package and is passed to build-app.sh.
 set -euo pipefail
 
-version="0.0.0"
+if [[ $# -gt 0 ]]; then
+	echo "usage: [APP_VERSION=X.Y.Z] build-pkg.sh" >&2
+	exit 2
+fi
 
-while [[ $# -gt 0 ]]; do
-	case "$1" in
-	--version)
-		version="${2:-}"
-		shift 2
-		;;
-	--version=*)
-		version="${1#--version=}"
-		shift
-		;;
-	*)
-		echo "usage: build-pkg.sh [--version X.Y.Z]" >&2
-		exit 2
-		;;
-	esac
-done
+version="${APP_VERSION:-0.0.0}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 staging="$repo_root/dist/pkgroot"
 pkg="$repo_root/dist/EnterpriseSSOBridge-$version.pkg"
 
-# One version input for the whole package: build-app.sh validates it and puts it in
-# Info.plist, and pkgbuild carries the same string in the receipt.
-"$repo_root/packaging/build-app.sh" --version "$version"
+# One version input for the whole package: build-app.sh validates APP_VERSION and puts
+# it in Info.plist, and pkgbuild carries the same string in the receipt.
+APP_VERSION="$version" "$repo_root/packaging/build-app.sh"
 
 rm -rf "$staging"
 mkdir -p "$staging/Applications"
@@ -52,18 +44,29 @@ chmod 0755 "$staging/Applications/Enterprise SSO Bridge.app/Contents/MacOS/enter
 component="$repo_root/dist/component.plist"
 pkgbuild --analyze --root "$staging" "$component" >/dev/null
 plutil -replace 0.BundleIsRelocatable -bool false "$component"
+# Version checking would make Installer skip an installed bundle it considers newer.
+# CFBundleVersion is a build timestamp, so a local build would block a later install
+# of an older-built release; the package should always install the Bridge it carries.
+plutil -replace 0.BundleIsVersionChecked -bool false "$component"
 
 # Payload only: no --scripts, so nothing runs as root at install time. Both manifest
 # directories under /Library are root-writable and system-wide, which is why no
 # postinstall step is needed to place them per user.
+package=(
+	pkgbuild
+	--root "$staging"
+	--component-plist "$component"
+	--install-location /
+	--identifier tech.maxanderson.enterprise-sso-bridge
+	--version "$version"
+	--ownership recommended
+)
+if [[ -n "${INSTALLER_IDENTITY:-}" ]]; then
+	package+=(--sign "$INSTALLER_IDENTITY" --timestamp)
+	[[ -z "${SIGNING_KEYCHAIN:-}" ]] || package+=(--keychain "$SIGNING_KEYCHAIN")
+fi
+
 rm -f "$pkg"
-pkgbuild \
-	--root "$staging" \
-	--component-plist "$component" \
-	--install-location / \
-	--identifier tech.maxanderson.enterprise-sso-bridge \
-	--version "$version" \
-	--ownership recommended \
-	"$pkg"
+"${package[@]}" "$pkg"
 
 echo "built $pkg ($version)"

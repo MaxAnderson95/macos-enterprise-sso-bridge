@@ -2,9 +2,10 @@ import Foundation
 
 /// The version the Bridge reports about itself.
 ///
-/// `packaging/build-app.sh` writes the release version into the bundle's
-/// `CFBundleShortVersionString`. A build made without `--version` keeps the
+/// `packaging/build-app.sh` writes `APP_VERSION` into the bundle's
+/// `CFBundleShortVersionString`. A build made without `APP_VERSION` keeps the
 /// default `0.0.0`, which is visibly not a release rather than impersonating one.
+/// `CFBundleVersion` is the UTC build time and is not reported.
 public enum BridgeVersion {
   public static let developmentBuild = "0.0.0"
 

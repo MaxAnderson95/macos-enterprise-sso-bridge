@@ -5,7 +5,7 @@ How to get a locally built Bridge and a locally loaded Extension talking on this
 ## Register the Bridge with every browser
 
 ```
-packaging/build-app.sh --version 0.0.0
+packaging/build-app.sh
 node tools/install-dev-native-host.mjs
 ```
 

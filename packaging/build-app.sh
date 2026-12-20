@@ -1,32 +1,23 @@
 #!/bin/bash
-# Build "Enterprise SSO Bridge.app" into dist/ from the Swift package.
+# Build "Enterprise SSO Bridge.app" into dist/ from the Swift package and sign it with
+# CODESIGN_IDENTITY, or ad-hoc when that is unset. APP_VERSION (default 0.0.0) becomes
+# CFBundleShortVersionString; CFBundleVersion is the UTC build time.
 set -euo pipefail
 
-version="0.0.0"
-
-while [[ $# -gt 0 ]]; do
-	case "$1" in
-	--version)
-		version="${2:-}"
-		shift 2
-		;;
-	--version=*)
-		version="${1#--version=}"
-		shift
-		;;
-	*)
-		echo "usage: build-app.sh [--version X.Y.Z]" >&2
-		exit 2
-		;;
-	esac
-done
-
-# CFBundleShortVersionString and the extension manifests share this shape, so the
-# same tag-derived string is valid in both.
-if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
-	echo "build-app.sh: --version must be dotted numeric, got '$version'" >&2
+if [[ $# -gt 0 ]]; then
+	echo "usage: [APP_VERSION=X.Y.Z] build-app.sh" >&2
 	exit 2
 fi
+
+version="${APP_VERSION:-0.0.0}"
+
+# CFBundleShortVersionString takes MAJOR.MINOR.PATCH only, so a release passes the
+# tag's version with any -rcN suffix removed.
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+	echo "build-app.sh: APP_VERSION must be MAJOR.MINOR.PATCH, got '$version'" >&2
+	exit 2
+fi
+build="$(date -u +%Y%m%d%H%M%S)"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 app="$repo_root/dist/Enterprise SSO Bridge.app"
@@ -41,8 +32,15 @@ cp "$repo_root/assets/EnterpriseSSOBridge.icns" "$app/Contents/Resources/Enterpr
 cp "$repo_root/packaging/Info.plist" "$app/Contents/Info.plist"
 
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
 
-codesign --force --sign - "$app"
+# CODESIGN_IDENTITY is the Developer ID Application identity in a release and unset
+# everywhere else, which signs ad-hoc. Hardened runtime is on either way, so local
+# builds and PR CI run the same way the notarized release does.
+identity="${CODESIGN_IDENTITY:--}"
+sign=(codesign --force --options runtime --sign "$identity")
+[[ "$identity" == - ]] || sign+=(--timestamp)
+"${sign[@]}" "$app"
+codesign --verify --strict "$app"
 
-echo "built $app ($version)"
+echo "built $app ($version, build $build)"

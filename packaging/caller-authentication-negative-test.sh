@@ -47,6 +47,12 @@ if [[ "$status" -eq 0 ]]; then
 	echo "FAIL: a shell-spawned Bridge exited 0" >&2
 	failures=1
 fi
+# A process that dies on a signal, such as dyld refusing a framework, never reached the
+# gate, so its non-zero exit proves nothing about it.
+if [[ "$status" -gt 128 ]]; then
+	echo "FAIL: a shell-spawned Bridge died on signal $((status - 128)) instead of refusing" >&2
+	failures=1
+fi
 if [[ -s "$stdout_file" ]]; then
 	echo "FAIL: a shell-spawned Bridge wrote $(wc -c <"$stdout_file" | tr -d ' ') bytes to stdout" >&2
 	failures=1

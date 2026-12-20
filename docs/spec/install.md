@@ -66,11 +66,15 @@ Disk sideloading does not work at all in Zen: `MOZ_ALLOW_ADDON_SIDELOAD` is fals
 
 ## Updates
 
-Nothing automatic on either half. A new release means installing the new `.pkg`, re-running the script, and re-installing the `.xpi` through the file picker.
+The Bridge updates itself with Sparkle 2, and only in the user-launch window. That window creates the updater and shows the installed version, Check for Updates, the automatic-checks and automatic-installs switches, and a gentle reminder line when a scheduled check found an update while the window was not in focus. A Handoff process never creates the updater: it loads the framework because the executable links it, but it never reads the feed, never shows an update prompt, and so is never delayed or interrupted by one. Scheduled checks therefore happen only when the user opens the window and Sparkle's one-day interval has passed. Quit-and-relaunch lands back in the user-launch window, the only mode it can apply to.
 
-The Bridge shows its version in the user-launch window, which links to the README rather than claiming any install status it cannot verify. Wire-level skew is caught by the protocol's `version` field; a stale-but-compatible pairing is not detected, which is accepted.
+The update is the release's signed, notarized `.pkg`, served as a bare package with `sparkle:installationType="package"` on the appcast enclosure. The payload writes root-owned files under `/Applications` and `/Library`, so Sparkle runs it through Installer as root and asks for an administrator password every time; automatic installs can only download in the background and then ask. The EdDSA key is the one shared by all of Max's Mac apps, held as the `SPARKLE_ED_PRIVATE_KEY` repository secret. The feed is `https://enterprise-sso-bridge.maxanderson.tech/updates/macos/appcast.xml`, published from GitHub Pages and listing only the latest stable release; release candidates never reach it. The feed itself is not signed. Sparkle recommends signing it for package updates, because a signed feed blocks a downgrade to an older signed package.
 
-Sparkle was evaluated and rejected. It does work for an ad-hoc signed app, since its validator accepts an EdDSA-only match and explicitly supports ad-hoc signing, but its flow ends in quit-and-relaunch, which is meaningless for a process spawned per Handoff that exits immediately, and it would add an EdDSA private key to protect for the life of the project. Homebrew cask is closed on two independent grounds: `brew audit` runs a real Gatekeeper assessment on cask artifacts, and the notability floor for self-submission is 225 stars.
+The extensions do not update themselves. A new extension release means re-running the script and re-installing the `.xpi` through the file picker.
+
+The Bridge shows its version in the user-launch window, which links to the README rather than claiming any install status it cannot verify. Wire-level skew is caught by the protocol's `version` field; a stale-but-compatible pairing is not detected, which is accepted. Because the Bridge now updates on its own and the extensions do not, a Bridge release that bumps the protocol version leaves an older extension answered `unsupported_version` until it is updated by hand.
+
+Homebrew cask is closed on two independent grounds: `brew audit` runs a real Gatekeeper assessment on cask artifacts, and the notability floor for self-submission is 225 stars.
 
 ## What the README covers
 

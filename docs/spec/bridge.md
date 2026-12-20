@@ -29,7 +29,7 @@ The title is fixed: "Enterprise SSO Bridge". The body already carries the destin
 3. **Authenticating.** The `WKWebView` carries the real Entra page. A pre-approved Handoff opens the window directly in this state, at its full size. A footer keeps the destination visible, which is the only place it remains on screen once the provider's page is up, and offers Cancel. Cancel and closing the window are the same `declined` path.
 4. **Returning the Callback.** The same window with the footer text swapped, usually on screen for well under a second. There is no separate confirmation window.
 5. **Failure.** Shown in the window with a Close button, so a Handoff that fails while the user is looking at it says what happened instead of vanishing. The Extension's badge carries its own copy for when attention has moved back to the tab. A rejected Caller still shows nothing at all.
-6. **Opened from Finder.** The user-launch carve-out: a window explaining that the Bridge runs when a browser needs it, showing the installed version, holding the editor for [Pre-approved Applications](#pre-approved-applications), linking to the README, and offering Quit.
+6. **Opened from Finder.** The user-launch carve-out: a window explaining that the Bridge runs when a browser needs it, holding the editor for [Pre-approved Applications](#pre-approved-applications), showing the installed version with the update controls (see [install.md](install.md#updates)), linking to the README, and offering Quit. It is the only state that runs Sparkle.
 
 ### Focus
 

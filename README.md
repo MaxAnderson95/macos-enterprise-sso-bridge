@@ -28,7 +28,7 @@ Double-click `EnterpriseSSOBridge-<tag>-macos-arm64.pkg` (for example `Enterpris
 
 That installs `/Applications/Enterprise SSO Bridge.app` and registers it with both browser engines, which covers all three browsers. Nothing else runs: the package has no install scripts.
 
-You never launch the app yourself. Opening it shows a window explaining what it is and which version is installed, and quits when you dismiss it.
+You never launch the app yourself. Opening it shows a window explaining what it is, which version is installed, and its update settings, and quits when you dismiss it.
 
 ### 2. The Helium and Ardia extension
 
@@ -101,9 +101,11 @@ The Approval is what stops code running inside an allowed browser from getting a
 
 ## Updating
 
-Nothing updates itself. A new release means installing the new `.pkg`, running `install-chromium-extension.sh` against the new `.crx`, and installing the new `.xpi` through the same file picker. The script is the update path as well as the install path, and it overwrites both files it owns.
+The Bridge updates itself with [Sparkle](https://sparkle-project.org), but only from its window: open Enterprise SSO Bridge from Applications to see the installed version, Check for Updates, and switches for automatic checks and automatic installs. With automatic checks on, Sparkle checks when you open the window and a day has passed since the last check; an update found while the window is in the background shows as a line in the window instead of an alert. A sign-in never checks for or installs an update. Each update is the same signed, notarized `.pkg` a fresh install uses, so macOS asks for an administrator password to install it. v0.4.0 and older have no updater, so install the next `.pkg` by hand once.
 
-The Bridge's window shows its installed version, and each request carries a protocol version the Bridge either implements or refuses by name, so a genuinely incompatible pairing says so rather than failing obscurely. A stale but still compatible pairing is not detected.
+The extensions do not update themselves. A new extension release means running `install-chromium-extension.sh` against the new `.crx` and installing the new `.xpi` through the same file picker. The script is the update path as well as the install path, and it overwrites both files it owns.
+
+The Bridge's window shows its installed version, and each request carries a protocol version the Bridge either implements or refuses by name, so a genuinely incompatible pairing says so rather than failing obscurely. A stale but still compatible pairing is not detected. Because the Bridge can now move ahead of the extensions, a Bridge release that changes the protocol version makes the older extension's sign-ins fail with a version mismatch until the extension is updated too.
 
 ## Uninstalling
 

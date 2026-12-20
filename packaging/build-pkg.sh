@@ -32,10 +32,13 @@ node "$repo_root/tools/native-host-manifests.mjs" --root "$staging"
 # result to root. Under a umask of 077 that installs a root-owned 0700 app and 0600
 # manifests, which the browser running as the user cannot traverse or read, so the
 # package builds fine and the Bridge never launches. Set them here instead of inheriting
-# them.
+# them. A file that is executable at all stays executable for everyone, which covers the
+# Bridge and Sparkle's Autoupdate and Updater; symlinks get the same mode as directories
+# so the payload has no entry an ordinary user appears unable to read.
 find "$staging" -type d -exec chmod 0755 {} +
-find "$staging" -type f -exec chmod 0644 {} +
-chmod 0755 "$staging/Applications/Enterprise SSO Bridge.app/Contents/MacOS/enterprise-sso-bridge"
+find "$staging" -type l -exec chmod -h 0755 {} +
+find "$staging" -type f -perm +0111 -exec chmod 0755 {} +
+find "$staging" -type f ! -perm +0111 -exec chmod 0644 {} +
 
 # pkgbuild marks a bundle relocatable by default, which means an install can follow a
 # copy the user moved elsewhere. Both native-messaging manifests name the executable

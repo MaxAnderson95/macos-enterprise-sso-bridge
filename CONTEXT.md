@@ -37,7 +37,7 @@ The user's confirmation, given in the Bridge's own window, that a Handoff should
 _Avoid_: consent, confirmation dialog, prompt
 
 **Pre-approved Application**:
-An Application whose origin the user listed in the Bridge's preferences, so a Handoff whose Callback goes there proceeds without an Approval.
+An Application whose origin the user listed in the Bridge's preferences, by name or through a `*.` subdomain wildcard, so a Handoff whose Callback goes there proceeds without an Approval.
 _Avoid_: whitelist, allowlist, trusted site, auto-login site
 
 **Sign-in request**:

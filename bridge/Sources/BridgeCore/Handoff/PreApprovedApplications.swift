@@ -16,8 +16,49 @@ public struct PreApprovedApplications: Equatable, Sendable {
   public static let preferenceKey = "PreApprovedApplications"
 
   private struct Origin: Equatable, Sendable {
-    let host: String
+    let host: HostPattern
     let port: Int
+  }
+
+  /// See docs/adr/0005-explicit-subdomain-wildcards.md.
+  private enum HostPattern: Equatable, Sendable {
+    case exact(String)
+    case subdomains(of: String)
+
+    /// A star is only ever the whole first label, over a domain of at least two labels,
+    /// so `*` and `*.com` are not entries.
+    init?(_ host: String) {
+      guard host.contains("*") else {
+        self = .exact(host)
+        return
+      }
+      guard host.hasPrefix("*.") else { return nil }
+      let domain = String(host.dropFirst(2))
+      guard domain.contains("."), Self.isPlainName(domain) else { return nil }
+      self = .subdomains(of: domain)
+    }
+
+    func matches(_ host: String) -> Bool {
+      switch self {
+      case .exact(let listed):
+        return host == listed
+      case .subdomains(let domain):
+        let suffix = ".\(domain)"
+        return host.hasSuffix(suffix) && Self.isPlainName(host.dropLast(suffix.count))
+      }
+    }
+
+    /// Dot-separated labels of ASCII letters, digits, hyphens, and underscores. A suffix
+    /// match would otherwise accept `attacker.test%2F.example.com`, which another URL
+    /// parser could read as a different host.
+    private static func isPlainName(_ name: some StringProtocol) -> Bool {
+      name.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
+        !label.isEmpty
+          && label.allSatisfy {
+            $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_")
+          }
+      }
+    }
   }
 
   private let origins: [Origin]
@@ -52,7 +93,8 @@ public struct PreApprovedApplications: Equatable, Sendable {
         preferenceKey as CFString, preferencesDomain as CFString))
   }
 
-  /// Scheme, host, and effective port, compared exactly. A nil destination is one the
+  /// Scheme, host, and effective port, compared exactly, except that a `*.` entry matches
+  /// any subdomain of its domain and not the domain itself. A nil destination is one the
   /// adapter could not bind the Callback to, and is never pre-approved.
   public func contains(_ destination: URL?) -> Bool {
     guard let destination, destination.scheme?.lowercased() == "https",
@@ -60,14 +102,15 @@ public struct PreApprovedApplications: Equatable, Sendable {
     else {
       return false
     }
-    return origins.contains(Origin(host: host, port: port))
+    return origins.contains { $0.port == port && $0.host.matches(host) }
   }
 
   /// What the user typed into the editor, as the entry it would store: `https://host`,
   /// or `https://host:port` for a port other than 443. A bare host is taken as HTTPS, and
   /// a pasted URL is cut down to its origin, because the origin is all an entry can
-  /// match. Nil for anything that is not HTTPS or that carries credentials, so the
-  /// editor can never store an entry that `init(preferenceValue:)` would ignore.
+  /// match. Nil for anything that is not HTTPS, that carries credentials, or that has a
+  /// star anywhere but a leading `*.`, so the editor can never store an entry that
+  /// `init(preferenceValue:)` would ignore.
   public static func entry(from input: String) -> String? {
     let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
     let text = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
@@ -116,10 +159,10 @@ public struct PreApprovedApplications: Equatable, Sendable {
     guard let url = URL(string: entry), url.scheme?.lowercased() == "https",
       let host = url.host()?.lowercased(), !host.isEmpty, let port = url.effectivePort,
       url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
-      ["", "/"].contains(url.path())
+      ["", "/"].contains(url.path()), let pattern = HostPattern(host)
     else {
       return nil
     }
-    return Origin(host: host, port: port)
+    return Origin(host: pattern, port: port)
   }
 }

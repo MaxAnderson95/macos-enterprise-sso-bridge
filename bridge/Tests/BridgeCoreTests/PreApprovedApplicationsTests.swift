@@ -55,6 +55,43 @@ struct PreApprovedApplicationsTests {
     #expect(!listing("https://app.example.com").contains(url(destination)))
   }
 
+  @Test(
+    "A wildcard matches a subdomain at any depth",
+    arguments: [
+      "https://app.example.com/c",
+      "https://APP.Example.com:443/c",
+      "https://one.two.example.com/c",
+      "https://my-app_1.example.com/c",
+    ]
+  )
+  func wildcardMatches(destination: String) {
+    #expect(listing("https://*.example.com").contains(url(destination)))
+  }
+
+  @Test(
+    "A wildcard matches nothing outside its subdomains",
+    arguments: [
+      "https://example.com/c",
+      "https://notexample.com/c",
+      "https://app.example.com.attacker.example/c",
+      "https://.example.com/c",
+      "https://attacker.example%2F.example.com/c",
+      "https://attacker.example%5C.example.com/c",
+      "http://app.example.com/c",
+      "https://app.example.com:8443/c",
+    ]
+  )
+  func wildcardMismatches(destination: String) {
+    #expect(!listing("https://*.example.com").contains(url(destination)))
+  }
+
+  @Test("A wildcard with a port matches only that port")
+  func wildcardPort() {
+    let list = listing("https://*.example.com:8443")
+    #expect(list.contains(url("https://app.example.com:8443/c")))
+    #expect(!list.contains(url("https://app.example.com/c")))
+  }
+
   // ADR 0004: a plan with no bound destination always gets the Approval.
   @Test("A nil destination is never pre-approved")
   func nilDestination() {
@@ -62,8 +99,16 @@ struct PreApprovedApplicationsTests {
   }
 
   @Test(
-    "An entry that is not an HTTPS origin is ignored",
+    "An entry that is not an HTTPS origin or a subdomain wildcard is ignored",
     arguments: [
+      "https://*",
+      "https://*.com",
+      "https://*.com.",
+      "https://*.*.example.com",
+      "https://app*.example.com",
+      "https://app.*.example.com",
+      "https://*example.com",
+      "*.example.com",
       "http://app.example.com",
       "https://app.example.com/path",
       "https://app.example.com/?",
@@ -114,8 +159,22 @@ struct PreApprovedApplicationsTests {
   }
 
   @Test(
+    "The editor stores a typed wildcard as one the Bridge reads back",
+    arguments: [
+      ("*.example.com", "https://*.example.com"),
+      ("https://*.Example.com:443/signin", "https://*.example.com"),
+      ("*.example.com:8443", "https://*.example.com:8443"),
+    ]
+  )
+  func editorWildcard(input: String, entry: String) {
+    #expect(PreApprovedApplications.entry(from: input) == entry)
+    #expect(PreApprovedApplications.isReadable(entry))
+  }
+
+  @Test(
     "The editor refuses what could never be a listed origin",
     arguments: [
+      "*", "*.com", "app*.example.com", "app.*.example.com",
       "", "   ", "http://app.example.com", "ftp://app.example.com",
       "https://user@app.example.com", "https://user:secret@app.example.com", "https://",
       "not a url",

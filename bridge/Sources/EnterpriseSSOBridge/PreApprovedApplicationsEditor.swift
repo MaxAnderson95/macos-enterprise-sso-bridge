@@ -30,7 +30,8 @@ final class PreApprovedApplicationsEditor: NSObject, NSTableViewDataSource, NSTa
     let explanation = NSTextField(
       wrappingLabelWithString:
         "Sign-ins to these sites start on their own and skip the question. List only sites "
-        + "you use every day."
+        + "you use every day. *.example.com covers every subdomain of example.com, but not "
+        + "example.com itself."
     )
     explanation.textColor = .secondaryLabelColor
 
@@ -78,7 +79,7 @@ final class PreApprovedApplicationsEditor: NSObject, NSTableViewDataSource, NSTa
   {
     let entry = entries[row]
     guard PreApprovedApplications.isReadable(entry) else {
-      let label = NSTextField(labelWithString: "\(entry) (ignored: not an HTTPS origin)")
+      let label = NSTextField(labelWithString: "\(entry) (ignored: not a valid entry)")
       label.textColor = .secondaryLabelColor
       return label
     }
@@ -91,7 +92,7 @@ final class PreApprovedApplicationsEditor: NSObject, NSTableViewDataSource, NSTa
 
   @objc private func add() {
     guard let entry = PreApprovedApplications.entry(from: input.stringValue) else {
-      show("Enter an HTTPS address, such as app.example.com.")
+      show("Enter an HTTPS address, such as app.example.com or *.example.com.")
       return
     }
     guard !entries.contains(entry) else {

@@ -1,5 +1,7 @@
 # Pre-approved Applications skip the Approval
 
+Partly superseded by [ADR 0005](0005-explicit-subdomain-wildcards.md): an entry may be an explicit `*.` wildcard that matches any subdomain.
+
 Clicking the toolbar action and then Sign In on every Handoff became friction once the Bridge was in daily use, mostly for the same few Applications. The Bridge therefore reads a list of Pre-approved Application origins from its own preferences domain (`tech.maxanderson.enterprise-sso-bridge`, key `PreApprovedApplications`, an array of HTTPS origins) and skips the Approval when the destination its adapter derived from the Sign-in request has an exactly matching origin. The Extension starts a Handoff on its own as soon as it captures a Sign-in request and marks it automatic; the Bridge answers an automatic Handoff whose destination is not pre-approved with `approval_required` and no window, so the Extension stays idle and the toolbar action works as before. This partly supersedes ADR 0002, which rejected "Approval remembered per Application".
 
 ## Why this is acceptable now
